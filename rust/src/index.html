@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Batch Renamer</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; font-family:'Segoe UI',system-ui,sans-serif; }
+  body { min-height:100vh; background: radial-gradient(1200px 600px at 20% 10%, #1b2a4a 0%, #0d1117 55%); color:#e6edf3; padding:24px; display:flex; justify-content:center; }
+  .wrap { width:100%; max-width:900px; }
+  .card { background:rgba(22,27,34,.92); border:1px solid #30363d; border-radius:16px; padding:28px; box-shadow:0 20px 60px rgba(0,0,0,.5); backdrop-filter:blur(8px); margin-bottom:16px; overflow:hidden; }
+  h1 { font-size:22px; color:#79c0ff; margin-bottom:4px; }
+  .sub { color:#8b949e; font-size:13px; margin-bottom:20px; }
+  label { font-size:12px; color:#8b949e; text-transform:uppercase; letter-spacing:.5px; display:block; margin-bottom:6px; }
+  input[type=text], input[type=number] { width:100%; padding:9px 12px; background:#0d1117; border:1px solid #30363d; border-radius:8px; color:#e6edf3; font-size:14px; font-family:Consolas,monospace; margin-bottom:12px; }
+  input:focus { outline:none; border-color:#388bfd; }
+  .row2 { display:flex; gap:10px; } .row2 > div { flex:1; }
+  .hint { color:#8b949e; font-size:12.5px; margin:-6px 0 12px; }
+  .hint code { color:#79c0ff; background:#0d1117; padding:1px 6px; border-radius:4px; }
+  .chk { display:flex; align-items:center; gap:8px; margin-bottom:14px; color:#c9d1d9; font-size:14px; }
+  .chk input { width:16px; height:16px; accent-color:#388bfd; }
+  button.go { padding:11px 22px; border:none; border-radius:10px; font-size:14px; font-weight:600; cursor:pointer; color:#fff; background:linear-gradient(135deg,#1f6feb,#388bfd); margin-right:8px; }
+  button.go:hover { background:linear-gradient(135deg,#388bfd,#58a6ff); }
+  button.browse { padding:9px 14px; background:#21262d; border:1px solid #30363d; border-radius:8px; color:#c9d1d9; font-size:14px; cursor:pointer; margin-bottom:12px; }
+  button.browse:hover { background:#30363d; }
+  .folder-row { display:flex; gap:8px; } .folder-row input { flex:1; }
+  button.danger { padding:11px 18px; background:rgba(248,81,73,.15); border:1px solid rgba(248,81,73,.4); border-radius:10px; color:#f85149; font-size:14px; font-weight:600; cursor:pointer; }
+  button.danger:hover { background:rgba(248,81,73,.3); }
+  .err { color:#f85149; font-size:14px; margin-top:10px; }
+  .ok-msg { color:#3fb950; font-size:14px; margin-top:10px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; table-layout:fixed; }
+  th { text-align:left; color:#8b949e; font-weight:600; font-size:11.5px; text-transform:uppercase; letter-spacing:.5px; padding:8px 6px; border-bottom:1px solid #30363d; }
+  td { padding:6px; border-bottom:1px solid #21262d; font-family:Consolas,monospace; font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  tr.changed td { color:#3fb950; }
+  tr.same td { color:#8b949e; }
+  .empty { color:#8b949e; text-align:center; padding:20px; }
+</style></head><body>
+<div class="wrap">
+<div class="card">
+  <h1>Batch Renamer</h1>
+  <div class="sub">Массовое переименование с предпросмотром · всё локально (127.0.0.1)</div>
+  <label>Папка с файлами</label>
+  <div class="folder-row"><input type="text" id="folder" placeholder="C:\Users\...\Photos">
+  <button class="browse" onclick="browse()">📁 Обзор</button></div>
+  <label>Шаблон нового имени</label>
+  <input type="text" id="pattern" value="{name}_{n3}">
+  <div class="hint">Плейсхолдеры: <code>{name}</code> — старое имя, <code>{n}</code> — номер, <code>{n3}</code> — номер 001, <code>{date}</code> — дата файла, <code>{ext}</code> — расширение</div>
+  <div class="row2">
+    <div><label>Заменить в имени (что)</label><input type="text" id="rfrom" placeholder="пробел"></div>
+    <div><label>На что</label><input type="text" id="rto" placeholder="_"></div>
+  </div>
+  <div class="row2">
+    <div><label>Начать нумерацию с</label><input type="number" id="start" value="1"></div>
+    <div><label>Только расширения (через запятую, пусто = все)</label><input type="text" id="exts" placeholder="jpg, png"></div>
+  </div>
+  <div class="chk"><input type="checkbox" id="usedate"><span>Подставлять дату изменения файла ({date})</span></div>
+  <button class="go" onclick="preview()">Предпросмотр</button>
+  <button class="danger" id="apply" onclick="apply()" style="display:none">Переименовать</button>
+  <div class="err" id="err"></div>
+  <div class="ok-msg" id="okmsg"></div>
+</div>
+<div class="card" id="out"><div class="empty">Предпросмотр появится здесь</div></div>
+</div>
+<script>
+let ROWS = [];
+async function browse(){
+  const r = await (await fetch('/api/browse', {method:'POST'})).json();
+  if(r.folder) document.getElementById('folder').value = r.folder;
+}
+function params(){
+  return { folder: document.getElementById('folder').value.trim(),
+           pattern: document.getElementById('pattern').value,
+           start: +document.getElementById('start').value || 1,
+           replace_from: document.getElementById('rfrom').value,
+           replace_to: document.getElementById('rto').value,
+           exts: document.getElementById('exts').value,
+           use_date: document.getElementById('usedate').checked };
+}
+async function preview(){
+  document.getElementById('err').textContent = '';
+  document.getElementById('okmsg').textContent = '';
+  const r = await (await fetch('/api/preview', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(params())})).json();
+  if(r.error){ document.getElementById('err').textContent = r.error; return; }
+  ROWS = r.rows;
+  const box = document.getElementById('out');
+  if(!ROWS.length){ box.innerHTML = '<div class="empty">Файлов по фильтру нет</div>'; document.getElementById('apply').style.display='none'; return; }
+  const changed = ROWS.filter(x => x.changed).length;
+  document.getElementById('apply').style.display = changed ? 'inline-block' : 'none';
+  box.innerHTML = `<div style="color:#8b949e;font-size:13px;margin-bottom:10px">Файлов: ${ROWS.length}, переименуется: ${changed}</div>` +
+    '<table><tr><th>Старое имя</th><th>Новое имя</th></tr>' +
+    ROWS.map(x => `<tr class="${x.changed?'changed':'same'}"><td title="${esc(x.old)}">${esc(x.old)}</td><td title="${esc(x.new)}">${esc(x.new)}</td></tr>`).join('') + '</table>';
+}
+function esc(s){ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); }
+async function apply(){
+  const changed = ROWS.filter(x => x.changed).length;
+  if(!confirm(`Переименовать ${changed} файл(ов)?`)) return;
+  const r = await (await fetch('/api/apply', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(params())})).json();
+  if(r.error){ document.getElementById('err').textContent = r.error; return; }
+  document.getElementById('okmsg').textContent = r.message;
+  preview();
+}
+setInterval(()=>fetch('/api/heartbeat'), 3000);
+</script></body></html>
